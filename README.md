@@ -1,22 +1,26 @@
 # Multi-Agent Truth Verifier
 
-A production-quality Multi-Agent Truth Verifier system built with FastAPI. This system employs four specialized agents working in sequence to verify, challenge, and validate information with complete reasoning transparency.
+A production-quality Multi-Agent Truth Verifier system built with FastAPI and powered by LLMs. This system employs four specialized agents working in sequence to verify, challenge, and validate information through adversarial reasoning and complete transparency.
+
+**Current Version: 2.0 (Phase 2 - LLM Integration Complete)**
 
 ## Overview
 
-The Multi-Agent Truth Verifier is designed to prevent blind agreement and encourage critical analysis through a structured pipeline of independent agents:
+The Multi-Agent Truth Verifier is designed to prevent blind agreement and encourage critical analysis through a structured pipeline of independent, LLM-powered agents:
 
-1. **Generator Agent** - Produces initial answers to user queries
-2. **Critic Agent** - Challenges assumptions and identifies flaws
-3. **Evidence Agent** - Validates claims with supporting/contradicting evidence
-4. **Judge Agent** - Synthesizes final answer with confidence score
+1. **Generator Agent** - Produces initial answers with structured reasoning
+2. **Critic Agent** - **AGGRESSIVELY** challenges assumptions and finds flaws (adversarial)
+3. **Evidence Agent** - Validates claims from BOTH sides with objective analysis
+4. **Judge Agent** - Synthesizes final answer, corrects errors, assigns confidence
 
 ## Key Features
 
+- **LLM-Powered Reasoning** - Real intelligent agents using OpenAI or Anthropic
+- **Enforced Disagreement** - Critic MUST attack, not agree
 - **Strict Agent Separation** - Each agent has isolated responsibilities
-- **Disagreement Encouraged** - Critic agent actively challenges the Generator
+- **Adversarial Design** - System creates debate, not consensus
 - **Reasoning Transparency** - Complete trace of all agent decisions
-- **Confidence Scoring** - Final answer includes confidence level (0.0-1.0)
+- **Honest Confidence Scoring** - Reflects real uncertainty (not inflated)
 - **Modular Architecture** - Clean separation of concerns for scalability
 - **Production-Ready** - Built with FastAPI, Pydantic, and best practices
 
@@ -35,13 +39,14 @@ multi-agent-truth-verifier/
 │   │   └── config.py              # Application configuration
 │   ├── agents/
 │   │   ├── __init__.py
-│   │   ├── base_agent.py          # Abstract base class for all agents
-│   │   ├── generator_agent.py     # Generator agent implementation
-│   │   ├── critic_agent.py        # Critic agent implementation
-│   │   ├── evidence_agent.py      # Evidence agent implementation
-│   │   └── judge_agent.py         # Judge agent implementation
+│   │   ├── base_agent.py          # Abstract base class with LLM integration
+│   │   ├── generator_agent.py     # LLM-powered initial answer generation
+│   │   ├── critic_agent.py        # LLM-powered adversarial critique
+│   │   ├── evidence_agent.py      # LLM-powered evidence validation
+│   │   └── judge_agent.py         # LLM-powered synthesis and scoring
 │   ├── services/
 │   │   ├── __init__.py
+│   │   ├── llm_service.py         # Centralized LLM API integration
 │   │   └── pipeline.py            # Multi-agent pipeline orchestration
 │   └── models/
 │       ├── __init__.py
@@ -50,9 +55,12 @@ multi-agent-truth-verifier/
 ├── tests/
 │   └── __init__.py
 │
+├── .env.example                   # Environment variable template
 ├── .gitignore
-├── requirements.txt
-└── README.md
+├── requirements.txt               # Includes openai & anthropic
+├── README.md
+├── SETUP_PHASE2.md               # LLM integration setup guide
+└── test_pipeline.py
 ```
 
 ## Architecture
@@ -62,16 +70,30 @@ multi-agent-truth-verifier/
 ```
 User Query
     ↓
-[Generator Agent] → Produces initial answer
+[Generator Agent] → LLM generates initial answer with reasoning
     ↓
-[Critic Agent] → Challenges and finds flaws
+[Critic Agent] → LLM aggressively challenges and finds flaws
     ↓
-[Evidence Agent] → Validates claims with evidence
+[Evidence Agent] → LLM validates claims from BOTH sides
     ↓
-[Judge Agent] → Synthesizes final answer + confidence
+[Judge Agent] → LLM synthesizes final answer + honest confidence
     ↓
 Final Response
 ```
+
+### LLM Integration Architecture
+
+```
+Agent → build_prompt() → LLM Service → OpenAI/Anthropic API
+                              ↓
+Agent ← process_response() ← LLM Service ← API Response
+```
+
+**Key Design:**
+- NO agent calls LLM directly
+- ALL calls go through centralized `LLMService`
+- Each agent builds its own specialized prompts
+- Strict prompt engineering for adversarial behavior
 
 ### Design Principles
 
@@ -79,10 +101,14 @@ Final Response
 - **Explicit Over Implicit** - All agent interactions are explicit and traceable
 - **No Mixing of Logic** - Business logic stays in agents, orchestration in pipeline, HTTP in routes
 - **Type Safety** - Full type hints and Pydantic validation throughout
+- **Adversarial by Design** - Critic MUST disagree, not validate
 
 ## Installation
 
 ### Prerequisites
+
+- Python 3.10+
+- OpenAI API key OR Anthropic API key
 
 - Python 3.10+
 - pip
@@ -105,6 +131,29 @@ source venv/bin/activate  # On Windows: venv\Scripts\activate
 ```bash
 pip install -r requirements.txt
 ```
+
+4. **Configure API Keys** (IMPORTANT):
+
+Copy the example environment file:
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and add your API key:
+
+**For OpenAI (GPT-4):**
+```bash
+LLM_PROVIDER=openai
+OPENAI_API_KEY=sk-your-actual-api-key-here
+```
+
+**For Anthropic (Claude):**
+```bash
+LLM_PROVIDER=anthropic
+ANTHROPIC_API_KEY=sk-ant-your-actual-api-key-here
+```
+
+See `SETUP_PHASE2.md` for detailed setup instructions.
 
 ## Running the Application
 
@@ -131,23 +180,23 @@ The server will start on `http://localhost:8000`
 
 ### Main Endpoint: `/api/v1/verify`
 
-**POST** request to verify a query
+**POST** request to verify a query through the multi-agent pipeline
 
 #### Request Body
 
 ```json
 {
-  "query": "What is the capital of France?"
+  "query": "Is recursion always better than iteration?"
 }
 ```
 
-#### Response
+#### Response Structure
 
 ```json
 {
-  "query": "What is the capital of France?",
-  "final_answer": "[JUDGE] Final synthesized answer...",
-  "confidence_score": 0.65,
+  "query": "Is recursion always better than iteration?",
+  "final_answer": "Final synthesized answer from Judge agent after considering all perspectives...",
+  "confidence_score": 0.68,
   "agent_outputs": [
     {
       "agent": "generator",
