@@ -1,28 +1,34 @@
 # Multi-Agent Truth Verifier
 
-A production-quality Multi-Agent Truth Verifier system built with FastAPI and powered by LLMs. This system employs four specialized agents working in sequence to verify, challenge, and validate information through adversarial reasoning and complete transparency.
+A production-quality Multi-Agent Truth Verifier system built with FastAPI and powered by LLMs. This system employs four specialized agents working in sequence to verify, challenge, and validate information through adversarial reasoning, grounded evidence, and computed confidence.
 
-**Current Version: 2.0 (Phase 2 - LLM Integration Complete)**
+**Current Version: 3.0 (Phase 3 - Evidence-Driven Self-Improving System)**
 
 ## Overview
 
-The Multi-Agent Truth Verifier is designed to prevent blind agreement and encourage critical analysis through a structured pipeline of independent, LLM-powered agents:
+The Multi-Agent Truth Verifier is designed to prevent blind agreement and encourage critical analysis through a structured pipeline of independent, LLM-powered agents with **grounded evidence** and **computed confidence**:
 
 1. **Generator Agent** - Produces initial answers with structured reasoning
-2. **Critic Agent** - **AGGRESSIVELY** challenges assumptions and finds flaws (adversarial)
-3. **Evidence Agent** - Validates claims from BOTH sides with objective analysis
-4. **Judge Agent** - Synthesizes final answer, corrects errors, assigns confidence
+2. **Critic Agent** - **AGGRESSIVELY** challenges assumptions and finds flaws (ENFORCED)
+3. **Evidence Agent** - Validates claims using REAL data from retrieval service (NO hallucination)
+4. **Judge Agent** - Synthesizes final answer using COMPUTED confidence scores
 
 ## Key Features
 
+### Phase 1-2 Features
 - **LLM-Powered Reasoning** - Real intelligent agents using OpenAI or Anthropic
 - **Enforced Disagreement** - Critic MUST attack, not agree
 - **Strict Agent Separation** - Each agent has isolated responsibilities
 - **Adversarial Design** - System creates debate, not consensus
 - **Reasoning Transparency** - Complete trace of all agent decisions
-- **Honest Confidence Scoring** - Reflects real uncertainty (not inflated)
-- **Modular Architecture** - Clean separation of concerns for scalability
-- **Production-Ready** - Built with FastAPI, Pydantic, and best practices
+
+### Phase 3 Features (NEW)
+- **Evidence Grounding** - Evidence comes from retrieval service, not LLM hallucination
+- **Computed Confidence** - Mathematical scoring (NOT LLM-generated opinion)
+- **Critic Enforcement** - System re-runs critic if too lenient (minimum flaws required)
+- **Memory System** - Persists queries for learning and context
+- **Source Citation** - All evidence cites actual sources
+- **Transparent Scoring** - Confidence breakdown shows exactly how score was computed
 
 ## Project Structure
 
@@ -41,16 +47,25 @@ multi-agent-truth-verifier/
 │   │   ├── __init__.py
 │   │   ├── base_agent.py          # Abstract base class with LLM integration
 │   │   ├── generator_agent.py     # LLM-powered initial answer generation
-│   │   ├── critic_agent.py        # LLM-powered adversarial critique
-│   │   ├── evidence_agent.py      # LLM-powered evidence validation
-│   │   └── judge_agent.py         # LLM-powered synthesis and scoring
+│   │   ├── critic_agent.py        # LLM-powered adversarial critique (enforced)
+│   │   ├── evidence_agent.py      # Grounded evidence validation (retrieval-based)
+│   │   └── judge_agent.py         # LLM-powered synthesis with computed confidence
 │   ├── services/
 │   │   ├── __init__.py
 │   │   ├── llm_service.py         # Centralized LLM API integration
-│   │   └── pipeline.py            # Multi-agent pipeline orchestration
+│   │   ├── pipeline.py            # Multi-agent pipeline orchestration
+│   │   ├── retrieval_service.py   # Evidence retrieval (Phase 3)
+│   │   ├── confidence_service.py  # Mathematical confidence (Phase 3)
+│   │   └── memory_service.py      # Query persistence (Phase 3)
 │   └── models/
 │       ├── __init__.py
-│       └── schemas.py             # Pydantic data models
+│       └── schemas.py             # Pydantic data models (enhanced Phase 3)
+│
+├── knowledge_base/                # Evidence documents (Phase 3)
+│   ├── chatgpt_accuracy.txt
+│   ├── dsa_industry_relevance.txt
+│   ├── ai_programmer_replacement.txt
+│   └── recursion_algorithms.md
 │
 ├── tests/
 │   └── __init__.py
@@ -60,25 +75,33 @@ multi-agent-truth-verifier/
 ├── requirements.txt               # Includes openai & anthropic
 ├── README.md
 ├── SETUP_PHASE2.md               # LLM integration setup guide
-└── test_pipeline.py
+├── SETUP_PHASE3.md               # Evidence-driven system guide (NEW)
+├── test_pipeline.py              # Basic pipeline test
+└── test_phase3.py                # Phase 3 validation tests (NEW)
 ```
 
 ## Architecture
 
-### Agent Pipeline Flow
+### Agent Pipeline Flow (Phase 3 Enhanced)
 
 ```
 User Query
     ↓
-[Generator Agent] → LLM generates initial answer with reasoning
+[Memory Retrieval] → Fetch context from similar past queries
     ↓
-[Critic Agent] → LLM aggressively challenges and finds flaws
+[Generator Agent] → LLM generates initial answer with memory context
     ↓
-[Evidence Agent] → LLM validates claims from BOTH sides
+[Critic Agent] → LLM aggressively challenges (ENFORCED: min 2 flaws)
     ↓
-[Judge Agent] → LLM synthesizes final answer + honest confidence
+[Evidence Agent] → Retrieval service provides GROUNDED evidence
     ↓
-Final Response
+[Confidence Service] → MATHEMATICALLY computed score (no LLM)
+    ↓
+[Judge Agent] → LLM synthesizes using computed confidence
+    ↓
+[Memory Save] → Persist result for future learning
+    ↓
+Final Response (with evidence + computed confidence)
 ```
 
 ### LLM Integration Architecture
@@ -190,13 +213,31 @@ The server will start on `http://localhost:8000`
 }
 ```
 
-#### Response Structure
+#### Response Structure (Phase 3 Enhanced)
 
 ```json
 {
   "query": "Is recursion always better than iteration?",
-  "final_answer": "Final synthesized answer from Judge agent after considering all perspectives...",
+  "final_answer": "Final synthesized answer from Judge agent...",
   "confidence_score": 0.68,
+  "confidence_level": "high",
+  "confidence_reason": "Strong evidence support (3 supported vs 1 unsupported claims)...",
+  "evidence_summary": {
+    "supported_claims": ["Claim 1 with evidence..."],
+    "unsupported_claims": ["Claim lacking evidence..."],
+    "conflicting_claims": [],
+    "sources_used": ["Knowledge Base: recursion_algorithms.md"],
+    "evidence_count": 4,
+    "knowledge_gaps": "Performance comparison data not available"
+  },
+  "sources_used": ["Knowledge Base: recursion_algorithms.md", "..."],
+  "memory_hits": 2,
+  "confidence_breakdown": {
+    "evidence_contribution": 0.45,
+    "critic_penalty": -0.15,
+    "agreement_bonus": 0.06,
+    "other_factors": {}
+  },
   "agent_outputs": [
     {
       "agent": "generator",
@@ -208,19 +249,19 @@ The server will start on `http://localhost:8000`
       "agent": "critic",
       "output": "[CRITIC] Challenging the generator's response...",
       "reasoning": "Applied adversarial analysis...",
-      "metadata": {}
+      "metadata": {"flaws_identified": 3, "severity": "medium"}
     },
     {
       "agent": "evidence",
-      "output": "[EVIDENCE] Validating claims...",
-      "reasoning": "Cross-referenced claims...",
-      "metadata": {}
+      "output": "[EVIDENCE] Validating claims with retrieved data...",
+      "reasoning": "Cross-referenced with knowledge base...",
+      "metadata": {"supported_count": 3, "unsupported_count": 1, "sources_used": ["..."]}
     },
     {
       "agent": "judge",
       "output": "[JUDGE] After reviewing all agent outputs...",
       "reasoning": "Analyzed outputs from all agents...",
-      "metadata": {"confidence_score": 0.65}
+      "metadata": {}
     }
   ],
   "reasoning_trace": "Complete trace of all agent reasoning..."
@@ -237,28 +278,29 @@ curl -X POST "http://localhost:8000/api/v1/verify" \
 
 ## Development
 
-### Phase 1 Status (Current)
+### Phase Status
 
-Phase 1 focuses on establishing the foundation:
+- **Phase 1** ✅ Complete - Project structure, FastAPI, base agent architecture
+- **Phase 2** ✅ Complete - LLM integration (OpenAI/Anthropic), adversarial prompts
+- **Phase 3** ✅ Complete - Evidence-driven system with computed confidence
 
-- ✅ Project structure setup
-- ✅ Git initialization with proper commit discipline
-- ✅ FastAPI application with proper routing
-- ✅ Base agent architecture (abstract base class)
-- ✅ All four specialized agents (with placeholder logic)
-- ✅ Pipeline service for orchestration
-- ✅ Clean data models with Pydantic
-- ✅ API integration and documentation
+### Phase 3 Accomplishments
 
-**Current Behavior**: All agents return placeholder/mock responses to demonstrate the pipeline flow.
+- ✅ Retrieval service for grounded evidence (no LLM hallucination)
+- ✅ Knowledge base with sample documents
+- ✅ Mathematical confidence computation (deterministic, transparent)
+- ✅ Memory system for learning from past queries
+- ✅ Critic enforcement (re-runs if too lenient)
+- ✅ Enhanced response schema with evidence and confidence breakdown
+- ✅ Comprehensive test suite validating all requirements
 
 ### Future Phases
 
-- **Phase 2**: Implement actual LLM integration (OpenAI, Anthropic, etc.)
-- **Phase 3**: Add evidence gathering from external sources
-- **Phase 4**: Advanced reasoning and confidence scoring
-- **Phase 5**: Persistent storage and caching
-- **Phase 6**: Testing, monitoring, and production deployment
+- **Phase 4**: Real web search integration (Google, Bing API)
+- **Phase 5**: Embedding-based semantic search
+- **Phase 6**: SQLite for memory storage
+- **Phase 7**: User feedback loop for learning
+- **Phase 8**: Source credibility scoring
 
 ## Configuration
 
@@ -273,8 +315,28 @@ Configuration is managed through `app/core/config.py` and can be overridden with
 
 ## Testing
 
+### Run Phase 3 Validation Tests
+
 ```bash
-# Run tests (when implemented)
+python test_phase3.py
+```
+
+This validates:
+- Retrieval service returns real evidence
+- Confidence is computed mathematically (not LLM-generated)
+- Memory system persists and retrieves queries
+- Critic enforcement is implemented
+
+### Run Basic Pipeline Test
+
+```bash
+python test_pipeline.py
+```
+
+### Run Full Test Suite
+
+```bash
+# When pytest tests are implemented
 pytest tests/
 ```
 
