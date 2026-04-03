@@ -69,40 +69,63 @@ class VerificationPipeline:
         agent_outputs = []
         
         # STEP 1: Generator Agent
-        logger.info("STEP 1: Executing Generator Agent")
+        logger.info("=" * 80)
+        logger.info("STEP 1: GENERATOR AGENT - Producing initial answer")
+        logger.info("=" * 80)
         generator_response = self.generator.run({"query": query})
         agent_outputs.append(generator_response)
-        logger.info(f"Generator output: {generator_response.output}")
+        logger.info(f"✓ Generator completed")
+        logger.info(f"  Answer preview: {generator_response.output[:150]}...")
         
-        # STEP 2: Critic Agent
-        logger.info("STEP 2: Executing Critic Agent")
+        # STEP 2: Critic Agent - Pass FULL structured data
+        logger.info("=" * 80)
+        logger.info("STEP 2: CRITIC AGENT - Challenging the Generator")
+        logger.info("=" * 80)
         critic_response = self.critic.run({
             "query": query,
-            "generator_output": generator_response.output
+            "generator_output": generator_response.output,
+            "generator_reasoning": generator_response.reasoning
         })
         agent_outputs.append(critic_response)
-        logger.info(f"Critic output: {critic_response.output}")
+        logger.info(f"✓ Critic completed")
+        logger.info(f"  Flaws identified: {critic_response.metadata.get('flaws_identified', 0)}")
+        logger.info(f"  Critique preview: {critic_response.output[:150]}...")
         
-        # STEP 3: Evidence Agent
-        logger.info("STEP 3: Executing Evidence Agent")
+        # STEP 3: Evidence Agent - Pass FULL structured data from both
+        logger.info("=" * 80)
+        logger.info("STEP 3: EVIDENCE AGENT - Validating claims")
+        logger.info("=" * 80)
         evidence_response = self.evidence.run({
             "query": query,
             "generator_output": generator_response.output,
-            "critic_output": critic_response.output
+            "generator_reasoning": generator_response.reasoning,
+            "critic_output": critic_response.output,
+            "critic_reasoning": critic_response.reasoning
         })
         agent_outputs.append(evidence_response)
-        logger.info(f"Evidence output: {evidence_response.output}")
+        logger.info(f"✓ Evidence completed")
+        logger.info(f"  Well-supported claims: {evidence_response.metadata.get('well_supported_claims', 0)}")
+        logger.info(f"  Unsupported claims: {evidence_response.metadata.get('unsupported_claims', 0)}")
+        logger.info(f"  Analysis preview: {evidence_response.output[:150]}...")
         
-        # STEP 4: Judge Agent
-        logger.info("STEP 4: Executing Judge Agent")
+        # STEP 4: Judge Agent - Pass FULL structured data from all agents
+        logger.info("=" * 80)
+        logger.info("STEP 4: JUDGE AGENT - Synthesizing final answer")
+        logger.info("=" * 80)
         judge_response = self.judge.run({
             "query": query,
             "generator_output": generator_response.output,
+            "generator_reasoning": generator_response.reasoning,
             "critic_output": critic_response.output,
-            "evidence_output": evidence_response.output
+            "critic_reasoning": critic_response.reasoning,
+            "evidence_output": evidence_response.output,
+            "evidence_reasoning": evidence_response.reasoning
         })
         agent_outputs.append(judge_response)
-        logger.info(f"Judge output: {judge_response.output}")
+        logger.info(f"✓ Judge completed")
+        logger.info(f"  Confidence score: {judge_response.metadata.get('confidence_score', 0.0):.2f}")
+        logger.info(f"  Generator corrected: {judge_response.metadata.get('generator_corrected', False)}")
+        logger.info(f"  Final answer preview: {judge_response.output[:150]}...")
         
         # Extract confidence score from judge metadata
         confidence_score = judge_response.metadata.get("confidence_score", 0.5)
