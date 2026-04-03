@@ -49,3 +49,6 @@ htmlcov/
 # OS
 .DS_Store
 Thumbs.db
+
+# Phase 3: Memory storage (runtime data)
+memory_store.json
