@@ -1,23 +1,42 @@
 """
 Computed Confidence Service for the Multi-Agent Truth Verifier system.
 
+Phase 4 Enhancement: Claim-weighted confidence scoring.
+
 CRITICAL: This service computes confidence scores using PURE MATHEMATICS.
 NO LLM involvement. Confidence is computed from measurable signals, not generated text.
 
-The confidence score reflects the quality and agreement of evidence, NOT LLM opinion.
+Key Improvements (Phase 4):
+- Claims are weighted by importance (critical > major > minor)
+- Missing evidence = "uncertain" NOT "wrong"
+- Percentage-based support ratio
+- More balanced scoring that doesn't collapse to 0
 """
 
 import logging
-from typing import Dict, Any, Tuple
-from dataclasses import dataclass
+from typing import Dict, Any, List, Optional
+from dataclasses import dataclass, field
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass
+class ClaimConfidenceSignal:
+    """Confidence signal for a single claim."""
+    claim_text: str
+    status: str  # SUPPORTED, UNSUPPORTED, CONFLICTING, INSUFFICIENT, PARTIALLY_SUPPORTED
+    importance: str  # critical, major, minor
+    claim_confidence: float = 0.5
+
+
+@dataclass
 class ConfidenceSignals:
-    """Input signals for confidence computation."""
-    # Evidence signals
+    """
+    Input signals for confidence computation.
+    
+    Phase 4: Now includes claim-level signals.
+    """
+    # Legacy signals (backward compatibility)
     supported_claims: int = 0
     unsupported_claims: int = 0
     conflicting_claims: int = 0
@@ -33,6 +52,20 @@ class ConfidenceSignals:
     # Additional signals
     knowledge_gaps_present: bool = False
     insufficient_evidence: bool = False
+    
+    # Phase 4: Claim-level signals
+    claim_signals: List[ClaimConfidenceSignal] = field(default_factory=list)
+    total_claims: int = 0
+    insufficient_count: int = 0  # Claims with insufficient evidence
+    partial_count: int = 0  # Partially supported claims
+    
+    # Phase 4: Multi-round signals
+    round_number: int = 1
+    improvement_from_round_1: bool = False
+    
+    # Phase 4 Fix 4: Evidence consistency between rounds
+    evidence_consistency_score: float = 1.0  # 0-1, 1 = fully consistent
+    evidence_conflict_count: int = 0  # Number of claims with conflicting evidence
 
 
 @dataclass
@@ -42,45 +75,71 @@ class ConfidenceResult:
     confidence_level: str    # very-low, low, medium, high, very-high
     confidence_reason: str   # Explanation of the score
     signal_breakdown: Dict[str, float]  # Individual signal contributions
+    
+    # Phase 4: Claim-level breakdown
+    claim_breakdown: Optional[Dict[str, float]] = None
 
 
 class ConfidenceService:
     """
     Computes confidence scores using MATHEMATICAL formulas, NOT LLMs.
     
+    Phase 4 Improvements:
+    1. Claims weighted by importance (critical=3x, major=2x, minor=1x)
+    2. INSUFFICIENT evidence = neutral (0.5), not penalty
+    3. Percentage-based scoring instead of raw counts
+    4. More balanced formula to avoid 0.00 scores
+    5. Multi-round improvement bonus
+    
     This service is deterministic and transparent - the same inputs always
     produce the same confidence score. No black-box LLM judgments.
-    
-    Confidence Formula:
-    base_score = evidence_score * critic_penalty * agreement_bonus
-    
-    Where:
-    - evidence_score: Ratio of supported to total claims
-    - critic_penalty: Reduction based on severity of flaws
-    - agreement_bonus: Boost when agents agree
     """
     
-    # Weight constants (tunable)
+    # Importance weights for claims
+    IMPORTANCE_WEIGHTS = {
+        "critical": 3.0,
+        "major": 2.0,
+        "minor": 1.0
+    }
+    
+    # Status scores (how much each status contributes)
+    STATUS_SCORES = {
+        "SUPPORTED": 1.0,           # Full confidence boost
+        "PARTIALLY_SUPPORTED": 0.6,  # Partial boost
+        "INSUFFICIENT": 0.5,         # NEUTRAL - not penalty!
+        "UNSUPPORTED": 0.2,          # Low but not zero
+        "CONFLICTING": 0.0           # Only conflicts get zero
+    }
+    
+    # Other weights
     WEIGHTS = {
-        "supported_claim": 0.25,           # Each supported claim adds points
-        "unsupported_claim": -0.20,        # Each unsupported claim removes points
-        "conflicting_claim": -0.30,        # Conflicts hurt confidence more
-        "evidence_retrieval": 0.10,        # Having evidence sources helps
-        "critic_low_severity": -0.05,      # Minor flaws, small penalty
-        "critic_medium_severity": -0.15,   # Medium flaws, moderate penalty
-        "critic_high_severity": -0.30,     # Major flaws, large penalty
-        "agreement_bonus": 0.15,           # Agents agreeing boosts confidence
-        "knowledge_gap_penalty": -0.10,    # Gaps reduce confidence
-        "insufficient_evidence": -0.25     # No evidence significantly hurts
+        "evidence_retrieval_bonus": 0.05,   # Per source, max 5
+        "critic_low_penalty": 0.02,         # Per flaw
+        "critic_medium_penalty": 0.04,      # Per flaw
+        "critic_high_penalty": 0.08,        # Per flaw
+        "agreement_bonus_max": 0.10,        # Max agreement bonus
+        "knowledge_gap_penalty": 0.05,      # Small penalty
+        "round_improvement_bonus": 0.10,    # Bonus for improvement
+        "base_score": 0.5,                  # Start at neutral
+        # Fix 4: Evidence consistency penalty
+        "consistency_penalty_per_conflict": 0.08,  # Per conflicting claim
+        "consistency_penalty_max": 0.25            # Max penalty for inconsistency
     }
     
     def __init__(self):
         """Initialize the confidence service."""
-        logger.info("Confidence service initialized (math-based, no LLM)")
+        logger.info("Confidence service initialized (math-based, no LLM) - Phase 4")
     
     def compute_confidence(self, signals: ConfidenceSignals) -> ConfidenceResult:
         """
         Compute confidence score from input signals.
+        
+        Phase 4 Algorithm:
+        1. Calculate weighted claim support ratio
+        2. Apply critic penalty (scaled, not harsh)
+        3. Add agreement bonus
+        4. Apply small knowledge gap penalty
+        5. Add round improvement bonus if applicable
         
         Args:
             signals: ConfidenceSignals object with all input data
@@ -88,49 +147,74 @@ class ConfidenceService:
         Returns:
             ConfidenceResult: Computed confidence with explanation
         """
-        logger.info("Computing confidence score from signals")
+        logger.info("Computing confidence score from signals (Phase 4 algorithm)")
         
-        # Initialize score at 0.5 (neutral)
-        base_score = 0.5
         signal_breakdown = {}
+        claim_breakdown = {}
         
-        # 1. Evidence Score Component
-        evidence_contribution = self._compute_evidence_score(signals)
-        base_score += evidence_contribution
-        signal_breakdown["evidence"] = evidence_contribution
+        # STEP 1: Claim-level confidence (primary factor)
+        if signals.claim_signals:
+            claim_score, claim_details = self._compute_claim_weighted_score(signals.claim_signals)
+            claim_breakdown = claim_details
+        else:
+            # Fallback to legacy counting
+            claim_score = self._compute_legacy_evidence_score(signals)
         
-        # 2. Critic Penalty Component
-        critic_penalty = self._compute_critic_penalty(signals)
-        base_score += critic_penalty  # This is negative
+        signal_breakdown["claim_evidence"] = claim_score
+        
+        # STEP 2: Critic penalty (softened)
+        critic_penalty = self._compute_softened_critic_penalty(signals)
         signal_breakdown["critic"] = critic_penalty
         
-        # 3. Agreement Bonus Component
-        agreement_contribution = self._compute_agreement_bonus(signals)
-        base_score += agreement_contribution
-        signal_breakdown["agreement"] = agreement_contribution
+        # STEP 3: Agreement bonus
+        agreement_bonus = self._compute_agreement_bonus(signals)
+        signal_breakdown["agreement"] = agreement_bonus
         
-        # 4. Knowledge Gap Penalty
-        if signals.knowledge_gaps_present:
-            gap_penalty = self.WEIGHTS["knowledge_gap_penalty"]
-            base_score += gap_penalty
-            signal_breakdown["knowledge_gaps"] = gap_penalty
+        # STEP 4: Knowledge gap penalty (small)
+        gap_penalty = 0.0
+        if signals.knowledge_gaps_present and signals.insufficient_count > signals.total_claims * 0.5:
+            gap_penalty = -self.WEIGHTS["knowledge_gap_penalty"]
+        signal_breakdown["knowledge_gaps"] = gap_penalty
         
-        # 5. Insufficient Evidence Penalty
-        if signals.insufficient_evidence:
-            insufficient_penalty = self.WEIGHTS["insufficient_evidence"]
-            base_score += insufficient_penalty
-            signal_breakdown["insufficient_evidence"] = insufficient_penalty
+        # STEP 5: Round improvement bonus
+        improvement_bonus = 0.0
+        if signals.round_number > 1 and signals.improvement_from_round_1:
+            improvement_bonus = self.WEIGHTS["round_improvement_bonus"]
+        signal_breakdown["round_improvement"] = improvement_bonus
         
-        # Clamp score to [0.0, 1.0]
-        final_score = max(0.0, min(1.0, base_score))
+        # STEP 6: Evidence retrieval bonus
+        retrieval_bonus = min(signals.retrieved_evidence_count, 5) * self.WEIGHTS["evidence_retrieval_bonus"]
+        signal_breakdown["retrieval_bonus"] = retrieval_bonus
+        
+        # STEP 7: Evidence consistency penalty (Fix 4)
+        consistency_penalty = self._compute_consistency_penalty(signals)
+        signal_breakdown["consistency"] = consistency_penalty
+        
+        # Calculate final score
+        final_score = (
+            claim_score +          # Primary: claim support ratio
+            critic_penalty +       # Secondary: critic penalty
+            agreement_bonus +      # Secondary: agreement
+            gap_penalty +          # Small: knowledge gaps
+            improvement_bonus +    # Bonus: multi-round improvement
+            retrieval_bonus +      # Small: evidence retrieval
+            consistency_penalty    # Fix 4: evidence consistency penalty
+        )
+        
+        # Clamp to [0.0, 1.0]
+        final_score = max(0.0, min(1.0, final_score))
+        
+        # Fix 2: Confidence Calibration - cap based on evidence quality
+        # Prevents unrealistic confidence (e.g., 0.98) when evidence is weak
+        final_score, cap_applied = self._apply_confidence_cap(final_score, signals)
+        if cap_applied:
+            signal_breakdown["confidence_cap"] = -0.01  # Mark that cap was applied
         
         # Determine confidence level
         confidence_level = self._score_to_level(final_score)
         
-        # Generate human-readable explanation
-        confidence_reason = self._generate_reason(
-            final_score, signals, signal_breakdown
-        )
+        # Generate explanation
+        confidence_reason = self._generate_reason(final_score, signals, signal_breakdown)
         
         logger.info(f"Computed confidence: {final_score:.2f} ({confidence_level})")
         
@@ -138,77 +222,222 @@ class ConfidenceService:
             confidence_score=final_score,
             confidence_level=confidence_level,
             confidence_reason=confidence_reason,
-            signal_breakdown=signal_breakdown
+            signal_breakdown=signal_breakdown,
+            claim_breakdown=claim_breakdown if claim_breakdown else None
         )
     
-    def _compute_evidence_score(self, signals: ConfidenceSignals) -> float:
+    def _compute_claim_weighted_score(
+        self, 
+        claim_signals: List[ClaimConfidenceSignal]
+    ) -> tuple[float, Dict[str, float]]:
         """
-        Compute evidence contribution to confidence.
+        Compute weighted score based on individual claims.
         
-        Higher supported claims = higher confidence
-        Higher unsupported/conflicting claims = lower confidence
+        Formula:
+        score = Σ(claim_score * importance_weight) / Σ(importance_weight)
+        
+        This produces a score from 0.0 to 1.0 based on how well claims are supported.
         """
-        score = 0.0
+        if not claim_signals:
+            return self.WEIGHTS["base_score"], {}
         
-        # Supported claims boost confidence
-        score += signals.supported_claims * self.WEIGHTS["supported_claim"]
+        total_weight = 0.0
+        weighted_sum = 0.0
+        breakdown = {}
         
-        # Unsupported claims reduce confidence
-        score += signals.unsupported_claims * self.WEIGHTS["unsupported_claim"]
+        for signal in claim_signals:
+            # Get importance weight
+            importance_weight = self.IMPORTANCE_WEIGHTS.get(
+                signal.importance.lower(), 
+                self.IMPORTANCE_WEIGHTS["major"]
+            )
+            
+            # Get status score
+            status_score = self.STATUS_SCORES.get(
+                signal.status.upper(),
+                0.5  # Default to neutral
+            )
+            
+            # Combine claim confidence with status
+            claim_score = (status_score * 0.7) + (signal.claim_confidence * 0.3)
+            
+            weighted_sum += claim_score * importance_weight
+            total_weight += importance_weight
+            
+            # Track per-claim contribution
+            breakdown[signal.claim_text[:50]] = claim_score * importance_weight
         
-        # Conflicting claims hurt even more
-        score += signals.conflicting_claims * self.WEIGHTS["conflicting_claim"]
+        # Normalize to 0-1 range
+        if total_weight > 0:
+            final_score = weighted_sum / total_weight
+        else:
+            final_score = self.WEIGHTS["base_score"]
         
-        # Having evidence sources (even if mixed) is better than none
-        if signals.retrieved_evidence_count > 0:
-            score += min(signals.retrieved_evidence_count, 5) * self.WEIGHTS["evidence_retrieval"]
-        
-        return score
+        return final_score, breakdown
     
-    def _compute_critic_penalty(self, signals: ConfidenceSignals) -> float:
+    def _compute_legacy_evidence_score(self, signals: ConfidenceSignals) -> float:
         """
-        Compute penalty based on critic severity.
+        Fallback: compute evidence score from counts (legacy mode).
         
-        More severe criticisms = larger penalty
+        Phase 4: More balanced formula.
         """
-        severity_map = {
-            "low": self.WEIGHTS["critic_low_severity"],
-            "medium": self.WEIGHTS["critic_medium_severity"],
-            "high": self.WEIGHTS["critic_high_severity"]
+        total = signals.supported_claims + signals.unsupported_claims + signals.conflicting_claims
+        
+        if total == 0:
+            return self.WEIGHTS["base_score"]  # Neutral when no claims
+        
+        # Calculate weighted support ratio
+        supported_score = signals.supported_claims * 1.0
+        partial_score = signals.partial_count * 0.6 if hasattr(signals, 'partial_count') else 0
+        insufficient_score = signals.insufficient_count * 0.5 if hasattr(signals, 'insufficient_count') else 0
+        unsupported_score = signals.unsupported_claims * 0.2
+        conflicting_score = signals.conflicting_claims * 0.0
+        
+        numerator = supported_score + partial_score + insufficient_score + unsupported_score + conflicting_score
+        
+        # Normalize
+        max_possible = total * 1.0
+        ratio = numerator / max_possible if max_possible > 0 else 0.5
+        
+        return ratio
+    
+    def _compute_softened_critic_penalty(self, signals: ConfidenceSignals) -> float:
+        """
+        Compute critic penalty (softened for Phase 4).
+        
+        Penalties are smaller and capped to prevent score collapse.
+        """
+        severity_penalty = {
+            "low": self.WEIGHTS["critic_low_penalty"],
+            "medium": self.WEIGHTS["critic_medium_penalty"],
+            "high": self.WEIGHTS["critic_high_penalty"]
         }
         
-        base_penalty = severity_map.get(signals.critic_severity.lower(), 
-                                       self.WEIGHTS["critic_medium_severity"])
+        per_flaw_penalty = severity_penalty.get(
+            signals.critic_severity.lower(),
+            self.WEIGHTS["critic_medium_penalty"]
+        )
         
-        # Scale by number of flaws (but cap at 3 for diminishing returns)
-        flaws_multiplier = min(signals.critic_flaws_count, 3)
+        # Cap at 4 flaws for diminishing returns
+        effective_flaws = min(signals.critic_flaws_count, 4)
         
-        return base_penalty * flaws_multiplier
+        # Total penalty capped at -0.25 (was higher before)
+        total_penalty = -(per_flaw_penalty * effective_flaws)
+        return max(total_penalty, -0.25)
     
     def _compute_agreement_bonus(self, signals: ConfidenceSignals) -> float:
         """
-        Compute bonus based on agent agreement.
-        
-        When Generator and Critic mostly agree, confidence is higher.
-        Total conflict reduces confidence.
+        Compute agreement bonus between agents.
         """
-        # alignment ranges from 0.0 (conflict) to 1.0 (agreement)
-        # We want to reward agreement above 0.5
+        # Alignment: 0.0 = conflict, 1.0 = agreement
         if signals.generator_critic_alignment > 0.5:
-            excess_agreement = signals.generator_critic_alignment - 0.5
-            return excess_agreement * 2 * self.WEIGHTS["agreement_bonus"]
+            # Bonus for agreement
+            excess = signals.generator_critic_alignment - 0.5
+            return excess * 2 * self.WEIGHTS["agreement_bonus_max"]
         else:
-            # Penalize strong disagreement
-            disagreement = 0.5 - signals.generator_critic_alignment
-            return -disagreement * 2 * self.WEIGHTS["agreement_bonus"]
+            # Small penalty for disagreement (but not harsh)
+            deficit = 0.5 - signals.generator_critic_alignment
+            return -deficit * self.WEIGHTS["agreement_bonus_max"]
+    
+    def _compute_consistency_penalty(self, signals: ConfidenceSignals) -> float:
+        """
+        Compute penalty for evidence inconsistency between rounds (Fix 4).
+        
+        If Round 1 and Round 2 evidence assessments conflict, reduce confidence.
+        This indicates unstable or unreliable evidence.
+        
+        Args:
+            signals: ConfidenceSignals with consistency data
+        
+        Returns:
+            float: Negative penalty (or 0 if consistent)
+        """
+        # No penalty if evidence is consistent
+        if signals.evidence_consistency_score >= 0.9:
+            return 0.0
+        
+        # Penalty based on number of conflicts
+        per_conflict_penalty = self.WEIGHTS["consistency_penalty_per_conflict"]
+        max_penalty = self.WEIGHTS["consistency_penalty_max"]
+        
+        # Calculate penalty from conflict count
+        conflict_penalty = signals.evidence_conflict_count * per_conflict_penalty
+        
+        # Also factor in consistency score (lower score = higher penalty)
+        score_penalty = (1.0 - signals.evidence_consistency_score) * 0.15
+        
+        # Total penalty, capped
+        total_penalty = -(conflict_penalty + score_penalty)
+        
+        return max(total_penalty, -max_penalty)
+    
+    def _apply_confidence_cap(
+        self, 
+        score: float, 
+        signals: ConfidenceSignals
+    ) -> tuple[float, bool]:
+        """
+        Apply confidence cap based on evidence quality (Fix 2).
+        
+        Prevents unrealistic high confidence (e.g., 0.98) when:
+        - Evidence quality is weak
+        - Many claims have insufficient evidence
+        - There are unresolved critic flaws
+        - Evidence consistency is low
+        
+        Caps:
+        - Weak evidence: max 0.70
+        - Moderate evidence: max 0.80  
+        - Good evidence with flaws: max 0.85
+        - Good evidence, no flaws: no cap (up to 1.0)
+        
+        Args:
+            score: Current confidence score
+            signals: ConfidenceSignals for quality assessment
+        
+        Returns:
+            tuple: (capped_score, was_cap_applied)
+        """
+        cap = 1.0  # Default: no cap
+        cap_applied = False
+        
+        # Calculate evidence quality indicators
+        total_claims = signals.total_claims
+        if total_claims == 0:
+            # No claims = very uncertain, cap at 0.60
+            cap = 0.60
+        else:
+            supported_ratio = signals.supported_claims / total_claims
+            insufficient_ratio = signals.insufficient_count / total_claims
+            
+            # Weak evidence: < 30% supported OR > 50% insufficient
+            if supported_ratio < 0.3 or insufficient_ratio > 0.5:
+                cap = 0.70
+            # Moderate evidence: 30-60% supported
+            elif supported_ratio < 0.6:
+                cap = 0.80
+            # Good evidence but has critic flaws
+            elif signals.critic_flaws_count > 2:
+                cap = 0.85
+            # Good evidence but consistency issues
+            elif signals.evidence_consistency_score < 0.8:
+                cap = 0.82
+        
+        # Apply cap if needed
+        if score > cap:
+            logger.info(f"Confidence cap applied: {score:.2f} → {cap:.2f} (evidence quality constraint)")
+            score = cap
+            cap_applied = True
+        
+        return score, cap_applied
     
     def _score_to_level(self, score: float) -> str:
         """Convert numeric score to confidence level."""
-        if score >= 0.8:
+        if score >= 0.75:
             return "very-high"
-        elif score >= 0.65:
+        elif score >= 0.60:
             return "high"
-        elif score >= 0.45:
+        elif score >= 0.40:
             return "medium"
         elif score >= 0.25:
             return "low"
@@ -223,59 +452,49 @@ class ConfidenceService:
     ) -> str:
         """
         Generate human-readable explanation of confidence score.
-        
-        This explains WHY the score is what it is based on the signals.
         """
         reasons = []
         
-        # Evidence reasoning
-        if signals.supported_claims > signals.unsupported_claims:
-            reasons.append(
-                f"Strong evidence support ({signals.supported_claims} supported vs "
-                f"{signals.unsupported_claims} unsupported claims)"
-            )
-        elif signals.unsupported_claims > signals.supported_claims:
-            reasons.append(
-                f"Weak evidence support ({signals.unsupported_claims} unsupported vs "
-                f"{signals.supported_claims} supported claims)"
-            )
+        # Claim support ratio
+        if signals.total_claims > 0:
+            support_ratio = signals.supported_claims / signals.total_claims
+            if support_ratio >= 0.6:
+                reasons.append(f"Good claim support ({signals.supported_claims}/{signals.total_claims} claims supported)")
+            elif support_ratio >= 0.3:
+                reasons.append(f"Moderate claim support ({signals.supported_claims}/{signals.total_claims} claims supported)")
+            else:
+                reasons.append(f"Weak claim support ({signals.supported_claims}/{signals.total_claims} claims supported)")
+        
+        # Insufficient evidence (but NOT harshly penalized)
+        if signals.insufficient_count > 0:
+            reasons.append(f"{signals.insufficient_count} claims have insufficient evidence (marked uncertain)")
         
         # Conflicts
         if signals.conflicting_claims > 0:
-            reasons.append(
-                f"Evidence conflicts detected ({signals.conflicting_claims} conflicting claims)"
-            )
+            reasons.append(f"{signals.conflicting_claims} claims have conflicting evidence")
         
-        # Critic severity
-        if signals.critic_severity == "high" or signals.critic_flaws_count >= 3:
-            reasons.append(
-                f"Significant flaws identified by critic ({signals.critic_flaws_count} flaws, "
-                f"{signals.critic_severity} severity)"
-            )
-        elif signals.critic_flaws_count > 0:
-            reasons.append(
-                f"Minor issues noted by critic ({signals.critic_flaws_count} flaws)"
-            )
+        # Critic
+        if signals.critic_flaws_count > 0:
+            reasons.append(f"Critic identified {signals.critic_flaws_count} flaws ({signals.critic_severity} severity)")
         
-        # Agreement
-        if signals.generator_critic_alignment > 0.7:
-            reasons.append("High agreement between agents")
-        elif signals.generator_critic_alignment < 0.3:
-            reasons.append("Strong disagreement between agents")
+        # Round improvement
+        if signals.round_number > 1:
+            if signals.improvement_from_round_1:
+                reasons.append("Answer improved from Round 1")
+            else:
+                reasons.append("Round 2 analysis complete")
         
-        # Knowledge gaps
-        if signals.insufficient_evidence:
-            reasons.append("Insufficient evidence retrieved from sources")
-        elif signals.knowledge_gaps_present:
-            reasons.append("Some knowledge gaps remain")
+        # Evidence consistency (Fix 4)
+        if signals.evidence_conflict_count > 0:
+            reasons.append(f"⚠️ {signals.evidence_conflict_count} claims have inconsistent evidence between rounds")
+        elif signals.evidence_consistency_score < 0.9:
+            reasons.append(f"Some evidence inconsistency detected (score: {signals.evidence_consistency_score:.2f})")
         
-        # Retrieval
-        if signals.retrieved_evidence_count == 0:
-            reasons.append("No external evidence sources found")
-        elif signals.retrieved_evidence_count > 3:
-            reasons.append(f"Multiple evidence sources retrieved ({signals.retrieved_evidence_count})")
+        # Evidence retrieval
+        if signals.retrieved_evidence_count > 0:
+            reasons.append(f"{signals.retrieved_evidence_count} evidence sources retrieved")
         
-        reason_text = "; ".join(reasons) if reasons else "Neutral evidence balance"
+        reason_text = "; ".join(reasons) if reasons else "Balanced evidence assessment"
         
         return f"Confidence {score:.2f} ({self._score_to_level(score)}): {reason_text}"
 

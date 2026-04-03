@@ -2,16 +2,16 @@
 
 A production-quality Multi-Agent Truth Verifier system built with FastAPI and powered by LLMs. This system employs four specialized agents working in sequence to verify, challenge, and validate information through adversarial reasoning, grounded evidence, and computed confidence.
 
-**Current Version: 3.0 (Phase 3 - Evidence-Driven Self-Improving System)**
+**Current Version: 4.0 (Phase 4 - Multi-Round Claim-Level Reasoning with Critical Fixes)**
 
 ## Overview
 
-The Multi-Agent Truth Verifier is designed to prevent blind agreement and encourage critical analysis through a structured pipeline of independent, LLM-powered agents with **grounded evidence** and **computed confidence**:
+The Multi-Agent Truth Verifier is designed to prevent blind agreement and encourage critical analysis through a **multi-round, claim-level reasoning** pipeline with **grounded evidence** and **realistic confidence scoring**:
 
-1. **Generator Agent** - Produces initial answers with structured reasoning
-2. **Critic Agent** - **AGGRESSIVELY** challenges assumptions and finds flaws (ENFORCED)
-3. **Evidence Agent** - Validates claims using REAL data from retrieval service (NO hallucination)
-4. **Judge Agent** - Synthesizes final answer using COMPUTED confidence scores
+1. **Generator Agent** - Produces initial answers with structured reasoning (2 rounds)
+2. **Critic Agent** - **AGGRESSIVELY** challenges assumptions and finds flaws (ENFORCED, 2 rounds)
+3. **Evidence Agent** - Validates **individual claims** using REAL data from retrieval service (NO hallucination)
+4. **Judge Agent** - Compares Round 1 vs Round 2 and computes REAL improvement metrics
 
 ## Key Features
 
@@ -29,6 +29,15 @@ The Multi-Agent Truth Verifier is designed to prevent blind agreement and encour
 - **Memory System** - Persists queries for learning and context
 - **Source Citation** - All evidence cites actual sources
 - **Transparent Scoring** - Confidence breakdown shows exactly how score was computed
+
+### Phase 4 Features (NEW - Current Release)
+- **Multi-Round Reasoning** - System runs 2 rounds: think → critique → refine → re-evaluate
+- **Claim-Level Evidence** - Individual claims extracted and verified independently (max 5 claims)
+- **Evidence Consistency Check** - Compares Round 1 vs Round 2 evidence for conflicts/inconsistencies
+- **Realistic Confidence Scoring** - Caps confidence at 0.70-0.85 based on evidence quality (NO more 0.98!)
+- **Robust Retry + Fallback** - 5-model fallback chain with exponential backoff for API rate limits
+- **Real Improvement Metrics** - Measures actual improvement: flaw reduction, support ratio, consistency
+- **Smart Claim Filtering** - Removes trivial claims, merges duplicates, prioritizes factual/verifiable claims
 
 ## Project Structure
 
@@ -52,14 +61,15 @@ multi-agent-truth-verifier/
 │   │   └── judge_agent.py         # LLM-powered synthesis with computed confidence
 │   ├── services/
 │   │   ├── __init__.py
-│   │   ├── llm_service.py         # Centralized LLM API integration
-│   │   ├── pipeline.py            # Multi-agent pipeline orchestration
+│   │   ├── llm_service.py         # Centralized LLM (5-model fallback, Phase 4)
+│   │   ├── pipeline.py            # Multi-round orchestration (Phase 4)
 │   │   ├── retrieval_service.py   # Evidence retrieval (Phase 3)
-│   │   ├── confidence_service.py  # Mathematical confidence (Phase 3)
+│   │   ├── confidence_service.py  # Confidence scoring + caps (Phase 4)
+│   │   ├── claim_extractor.py     # Claim filtering (Phase 4)
 │   │   └── memory_service.py      # Query persistence (Phase 3)
 │   └── models/
 │       ├── __init__.py
-│       └── schemas.py             # Pydantic data models (enhanced Phase 3)
+│       └── schemas.py             # Pydantic models (Phase 4 enhanced)
 │
 ├── knowledge_base/                # Evidence documents (Phase 3)
 │   ├── chatgpt_accuracy.txt
@@ -72,49 +82,78 @@ multi-agent-truth-verifier/
 │
 ├── .env.example                   # Environment variable template
 ├── .gitignore
-├── requirements.txt               # Includes openai & anthropic
+├── requirements.txt               # Includes groq SDK
 ├── README.md
 ├── SETUP_PHASE2.md               # LLM integration setup guide
-├── SETUP_PHASE3.md               # Evidence-driven system guide (NEW)
+├── SETUP_PHASE3.md               # Evidence-driven system guide
 ├── test_pipeline.py              # Basic pipeline test
-└── test_phase3.py                # Phase 3 validation tests (NEW)
+├── test_phase3.py                # Phase 3 validation tests
+└── test_fixes.py                 # Phase 4 validation tests (NEW)
 ```
 
 ## Architecture
 
-### Agent Pipeline Flow (Phase 3 Enhanced)
+### Agent Pipeline Flow (Phase 4 Multi-Round Enhanced)
 
 ```
 User Query
     ↓
-[Memory Retrieval] → Fetch context from similar past queries
+[Claim Extraction] → Extract 5-10 important claims (filtered, deduplicated)
     ↓
-[Generator Agent] → LLM generates initial answer with memory context
+╔════════════════ ROUND 1 ════════════════╗
+║ [Generator Agent] → LLM generates answer ║
+║         ↓                                 ║
+║ [Critic Agent] → LLM challenges (min 2   ║
+║                  flaws, ENFORCED)         ║
+║         ↓                                 ║
+║ [Evidence Agent] → Validates each claim  ║
+║                    individually           ║
+╚══════════════════════════════════════════╝
     ↓
-[Critic Agent] → LLM aggressively challenges (ENFORCED: min 2 flaws)
+╔════════════════ ROUND 2 ════════════════╗
+║ [Generator Agent] → LLM refines answer   ║
+║                     using R1 critique     ║
+║         ↓                                 ║
+║ [Critic Agent] → Follow-up critique      ║
+║         ↓                                 ║
+║ [Evidence Agent] → Re-validates claims   ║
+╚══════════════════════════════════════════╝
     ↓
-[Evidence Agent] → Retrieval service provides GROUNDED evidence
+[Evidence Consistency Check] → Compare R1 vs R2 evidence for conflicts
     ↓
-[Confidence Service] → MATHEMATICALLY computed score (no LLM)
+[Confidence Service] → Apply quality-based confidence caps (0.70-0.85)
     ↓
-[Judge Agent] → LLM synthesizes using computed confidence
+[Judge Agent] → Compare R1 vs R2, compute REAL improvement metrics
     ↓
-[Memory Save] → Persist result for future learning
-    ↓
-Final Response (with evidence + computed confidence)
+Final Response (with multi-round trace + improvement score)
 ```
 
-### LLM Integration Architecture
+### LLM Integration Architecture (Phase 4 Enhanced)
 
 ```
-Agent → build_prompt() → LLM Service → OpenAI/Anthropic API
-                              ↓
+Agent → build_prompt() → LLM Service → Groq API (5-model fallback)
+                               ↓
+                         [Rate Limit?]
+                               ↓
+                      Exponential Backoff
+                      (1s → 2s → 4s → 8s → 30s)
+                               ↓
+                      Try Next Model in Chain:
+                      1. llama-3.3-70b-versatile (primary)
+                      2. llama-3.1-8b-instant (fast)
+                      3. gemma2-9b-it (Google)
+                      4. llama-guard-3-8b (safety)
+                      5. llama3-8b-8192 (legacy)
+                               ↓
 Agent ← process_response() ← LLM Service ← API Response
 ```
 
 **Key Design:**
 - NO agent calls LLM directly
 - ALL calls go through centralized `LLMService`
+- Automatic retry with exponential backoff (max 3 retries per model)
+- Model fallback chain to maximize throughput
+- Daily quota exhaustion detection (skips exhausted models for 5 minutes)
 - Each agent builds its own specialized prompts
 - Strict prompt engineering for adversarial behavior
 
@@ -131,10 +170,7 @@ Agent ← process_response() ← LLM Service ← API Response
 ### Prerequisites
 
 - Python 3.10+
-- OpenAI API key OR Anthropic API key
-
-- Python 3.10+
-- pip
+- Groq API key (free tier: 100K tokens/day per model)
 
 ### Setup
 
@@ -162,21 +198,18 @@ Copy the example environment file:
 cp .env.example .env
 ```
 
-Edit `.env` and add your API key:
+Edit `.env` and add your Groq API key:
 
-**For OpenAI (GPT-4):**
 ```bash
-LLM_PROVIDER=openai
-OPENAI_API_KEY=sk-your-actual-api-key-here
+GROQ_API_KEY=gsk-your-actual-groq-api-key-here
 ```
 
-**For Anthropic (Claude):**
-```bash
-LLM_PROVIDER=anthropic
-ANTHROPIC_API_KEY=sk-ant-your-actual-api-key-here
-```
-
-See `SETUP_PHASE2.md` for detailed setup instructions.
+**Getting a Groq API Key:**
+1. Visit https://console.groq.com
+2. Sign up for a free account
+3. Navigate to API Keys section
+4. Create a new API key
+5. Copy and paste into `.env` file
 
 ## Running the Application
 
@@ -213,58 +246,71 @@ The server will start on `http://localhost:8000`
 }
 ```
 
-#### Response Structure (Phase 3 Enhanced)
+#### Response Structure (Phase 4 Multi-Round Enhanced)
 
 ```json
 {
-  "query": "Is recursion always better than iteration?",
-  "final_answer": "Final synthesized answer from Judge agent...",
-  "confidence_score": 0.68,
+  "query": "2 + 2 = 5",
+  "final_answer": "The statement '2 + 2 = 5' is mathematically incorrect...",
+  "confidence_score": 0.70,
   "confidence_level": "high",
-  "confidence_reason": "Strong evidence support (3 supported vs 1 unsupported claims)...",
-  "evidence_summary": {
-    "supported_claims": ["Claim 1 with evidence..."],
-    "unsupported_claims": ["Claim lacking evidence..."],
-    "conflicting_claims": [],
-    "sources_used": ["Knowledge Base: recursion_algorithms.md"],
-    "evidence_count": 4,
-    "knowledge_gaps": "Performance comparison data not available"
-  },
-  "sources_used": ["Knowledge Base: recursion_algorithms.md", "..."],
-  "memory_hits": 2,
-  "confidence_breakdown": {
-    "evidence_contribution": 0.45,
-    "critic_penalty": -0.15,
-    "agreement_bonus": 0.06,
-    "other_factors": {}
-  },
-  "agent_outputs": [
-    {
-      "agent": "generator",
-      "output": "[GENERATOR] This is a placeholder response...",
-      "reasoning": "Initial response generated...",
-      "metadata": {}
+  "confidence_reason": "Evidence-based: 4 claims verified, 3 supported...",
+  
+  "round1": {
+    "generator_response": "Initial answer from Round 1...",
+    "critique": {
+      "flaws": ["Flaw 1...", "Flaw 2..."],
+      "severity": "medium",
+      "confidence_penalty": -0.15
     },
-    {
-      "agent": "critic",
-      "output": "[CRITIC] Challenging the generator's response...",
-      "reasoning": "Applied adversarial analysis...",
-      "metadata": {"flaws_identified": 3, "severity": "medium"}
-    },
-    {
-      "agent": "evidence",
-      "output": "[EVIDENCE] Validating claims with retrieved data...",
-      "reasoning": "Cross-referenced with knowledge base...",
-      "metadata": {"supported_count": 3, "unsupported_count": 1, "sources_used": ["..."]}
-    },
-    {
-      "agent": "judge",
-      "output": "[JUDGE] After reviewing all agent outputs...",
-      "reasoning": "Analyzed outputs from all agents...",
-      "metadata": {}
+    "evidence": {
+      "supported_claims": ["Claim 1 with evidence..."],
+      "unsupported_claims": ["Claim lacking evidence..."],
+      "conflicting_claims": [],
+      "sources_used": ["Knowledge Base: math_basics.txt"]
     }
-  ],
-  "reasoning_trace": "Complete trace of all agent reasoning..."
+  },
+  
+  "round2": {
+    "generator_response": "Refined answer from Round 2...",
+    "critique": {
+      "flaws": ["Remaining flaw..."],
+      "severity": "low",
+      "confidence_penalty": -0.08
+    },
+    "evidence": {
+      "supported_claims": ["Updated claim 1..."],
+      "unsupported_claims": [],
+      "conflicting_claims": [],
+      "sources_used": ["Knowledge Base: math_basics.txt"]
+    }
+  },
+  
+  "improvement_summary": {
+    "r1_flaws": 3,
+    "r2_flaws": 1,
+    "flaw_reduction": 0.67,
+    "r1_unsupported_claims": 2,
+    "r2_unsupported_claims": 0,
+    "unsupported_reduction": 1.0,
+    "r1_supported_ratio": 0.50,
+    "r2_supported_ratio": 1.0,
+    "support_improvement": 0.50,
+    "evidence_consistency_score": 1.0,
+    "real_improvement_score": 0.76,
+    "improvement_level": "SIGNIFICANT"
+  },
+  
+  "confidence_breakdown": {
+    "evidence_contribution": 0.55,
+    "critic_penalty": -0.08,
+    "consistency_bonus": 0.10,
+    "confidence_cap_applied": "0.86 → 0.70 (moderate evidence quality)"
+  },
+  
+  "sources_used": ["Knowledge Base: math_basics.txt"],
+  "memory_hits": 0,
+  "agent_outputs": [...]
 }
 ```
 
@@ -283,6 +329,48 @@ curl -X POST "http://localhost:8000/api/v1/verify" \
 - **Phase 1** ✅ Complete - Project structure, FastAPI, base agent architecture
 - **Phase 2** ✅ Complete - LLM integration (OpenAI/Anthropic), adversarial prompts
 - **Phase 3** ✅ Complete - Evidence-driven system with computed confidence
+- **Phase 4** ✅ Complete - Multi-round claim-level reasoning with critical fixes
+
+### Phase 4 Accomplishments (5 Critical Fixes)
+
+**Fix 1: Smart Claim Filtering**
+- Reduces extracted claims from 17-25 → 5 max (80% fewer API calls)
+- Removes trivial claims (definitions, questions, filler phrases)
+- Merges similar claims using Jaccard similarity (60% threshold)
+- Prioritizes factual, verifiable, impactful claims
+
+**Fix 2: Realistic Confidence Scoring**
+- Caps confidence at 0.70-0.85 based on evidence quality (NO more unrealistic 0.98 scores!)
+- Weak evidence (< 30% supported): max 0.70
+- Moderate evidence (30-60%): max 0.80
+- Good evidence with flaws: max 0.85
+- Good evidence with inconsistencies: max 0.82
+
+**Fix 3: Robust Retry + Multi-Model Fallback**
+- 5-model fallback chain to prevent API failures
+- Exponential backoff: 1s → 2s → 4s → 8s → 30s (max 3 retries per model)
+- Detects daily quota exhaustion vs transient rate limits
+- Model rotation to maximize throughput:
+  1. llama-3.3-70b-versatile (best quality, 100K TPD)
+  2. llama-3.1-8b-instant (fast, 500K TPD)
+  3. gemma2-9b-it (Google, 100K TPD)
+  4. llama-guard-3-8b (safety-focused, 100K TPD)
+  5. llama3-8b-8192 (legacy, 100K TPD)
+
+**Fix 4: Evidence Consistency Check**
+- Compares Round 1 vs Round 2 evidence for same/similar claims
+- Detects conflicts (SUPPORTED ↔ UNSUPPORTED, SUPPORTED ↔ CONFLICTING)
+- Applies consistency penalty (max -0.25) to confidence score
+- Uses claim matching with Jaccard similarity (50% threshold)
+
+**Fix 5: Real Improvement Metrics**
+- Measures actual improvement between rounds (NOT just "looks better"):
+  - Flaw reduction (30% weight)
+  - Support ratio improvement (30% weight)
+  - Unsupported claim reduction (20% weight)
+  - Evidence consistency (20% weight)
+- Classifies improvement level: SIGNIFICANT / SOME / NONE / REGRESSION
+- Returns improvement score (0.0-1.0)
 
 ### Phase 3 Accomplishments
 
@@ -296,11 +384,11 @@ curl -X POST "http://localhost:8000/api/v1/verify" \
 
 ### Future Phases
 
-- **Phase 4**: Real web search integration (Google, Bing API)
-- **Phase 5**: Embedding-based semantic search
-- **Phase 6**: SQLite for memory storage
-- **Phase 7**: User feedback loop for learning
-- **Phase 8**: Source credibility scoring
+- **Phase 5**: Real web search integration (Google, Bing API)
+- **Phase 6**: Embedding-based semantic search
+- **Phase 7**: SQLite for memory storage
+- **Phase 8**: User feedback loop for learning
+- **Phase 9**: Source credibility scoring
 
 ## Configuration
 
@@ -314,6 +402,19 @@ Configuration is managed through `app/core/config.py` and can be overridden with
 - `LOG_LEVEL` - Logging level (default: "INFO")
 
 ## Testing
+
+### Run Phase 4 Validation Tests
+
+```bash
+python test_fixes.py
+```
+
+This validates all 5 critical fixes:
+- Claim filtering (max 5 claims)
+- Confidence capping (0.70-0.85 range)
+- Retry/fallback (5-model chain)
+- Evidence consistency check
+- Real improvement metrics
 
 ### Run Phase 3 Validation Tests
 

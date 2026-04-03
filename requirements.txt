@@ -7,3 +7,4 @@ python-dotenv==1.0.0
 # LLM Integration
 openai==1.3.0
 anthropic==0.7.0
+groq==0.4.2  # RECOMMENDED: Fast inference with Llama 3

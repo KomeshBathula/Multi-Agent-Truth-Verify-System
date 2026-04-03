@@ -1,33 +1,73 @@
 """
 Evidence Agent for the Multi-Agent Truth Verifier system.
 
-The Evidence Agent validates claims made by the Generator and identified
-by the Critic. It searches for supporting or contradicting evidence using
-REAL external data sources (retrieval service).
+Phase 4 Enhancement: Claim-level evidence verification.
+Each claim is now verified individually with status tracking.
 
 Role: Validate claims with GROUNDED evidence, NO hallucination
 """
 
 from typing import Any, Dict, Optional, List
+from dataclasses import dataclass
+from enum import Enum
 from app.agents.base_agent import BaseAgent
 from app.models.schemas import AgentResponse
 from app.services.retrieval_service import get_retrieval_service, Evidence
+from app.services.claim_extractor import extract_claims, ExtractedClaim, ClaimImportance
+
+
+class ClaimStatus(str, Enum):
+    """Status of a claim after evidence verification."""
+    SUPPORTED = "SUPPORTED"           # Evidence supports the claim
+    UNSUPPORTED = "UNSUPPORTED"       # No evidence found
+    CONFLICTING = "CONFLICTING"       # Evidence contradicts the claim
+    INSUFFICIENT = "INSUFFICIENT"     # Not enough evidence to determine
+    PARTIALLY_SUPPORTED = "PARTIALLY_SUPPORTED"  # Some evidence, not conclusive
+
+
+@dataclass
+class ClaimAnalysis:
+    """
+    Analysis result for a single claim.
+    
+    Attributes:
+        claim: The original claim text
+        status: Verification status
+        importance: How critical this claim is
+        evidence: Supporting/contradicting evidence text
+        sources: Sources used for verification
+        confidence: Confidence in this specific claim (0-1)
+    """
+    claim: str
+    status: ClaimStatus
+    importance: ClaimImportance
+    evidence: str
+    sources: List[str]
+    confidence: float
+    
+    def to_dict(self) -> dict:
+        return {
+            "claim": self.claim,
+            "status": self.status.value,
+            "importance": self.importance.value,
+            "evidence": self.evidence,
+            "sources": self.sources,
+            "confidence": self.confidence
+        }
 
 
 class EvidenceAgent(BaseAgent):
     """
     Evidence Agent - Validates claims with GROUNDED evidence from retrieval.
     
+    Phase 4 Enhancement:
+    - Extracts individual claims from generator output
+    - Verifies EACH claim separately
+    - Tracks per-claim status and confidence
+    - Provides structured claim analysis output
+    
     CRITICAL: This agent uses REAL data from retrieval service.
     It does NOT hallucinate evidence. If evidence is insufficient, it says so.
-    
-    Key characteristics:
-    - Objective and data-driven
-    - Retrieves REAL evidence from knowledge base or web
-    - Validates claims from BOTH Generator AND Critic against retrieved data
-    - NEVER invents or hallucinates evidence
-    - Reports "INSUFFICIENT EVIDENCE" when data is lacking
-    - Structured output: supported/unsupported/conflicting claims + sources
     """
     
     def __init__(self):
@@ -35,204 +75,337 @@ class EvidenceAgent(BaseAgent):
         super().__init__(agent_name="evidence")
         self.retrieval_service = get_retrieval_service()
     
-    def build_prompt(self, input_data: Dict[str, Any]) -> tuple[str, Optional[str]]:
+    def run(self, input_data: Dict[str, Any]) -> AgentResponse:
         """
-        Build the evidence validation prompt with REAL retrieved evidence.
+        Execute claim-level evidence verification.
+        
+        Overrides base run() to implement claim-level analysis.
         
         Args:
-            input_data: Dictionary containing query, generator and critic outputs
+            input_data: Dictionary containing query and generator/critic outputs
         
         Returns:
-            tuple: (user_prompt, system_prompt)
+            AgentResponse: Structured evidence report with claim analysis
         """
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.info(f"[{self.agent_name.upper()}] Starting claim-level evidence verification")
+        
         query = input_data.get("query", "")
         generator_output = input_data.get("generator_output", "")
         generator_reasoning = input_data.get("generator_reasoning", "")
-        critic_output = input_data.get("critic_output", "")
-        critic_reasoning = input_data.get("critic_reasoning", "")
         
-        # CRITICAL: Retrieve REAL evidence from external sources
-        retrieved_evidence: List[Evidence] = self.retrieval_service.retrieve(query, max_results=5)
+        # STEP 1: Extract claims from generator output
+        claims = extract_claims(generator_output + " " + generator_reasoning, use_llm=True)
+        logger.info(f"Extracted {len(claims)} claims for verification")
         
-        # Format retrieved evidence for prompt
-        evidence_context = self._format_evidence(retrieved_evidence)
+        # STEP 2: Retrieve evidence for the overall query
+        all_evidence = self.retrieval_service.retrieve(query, max_results=7)
         
-        system_prompt = """You are the EVIDENCE agent in a multi-agent truth verification system.
-
-Your role is to VALIDATE CLAIMS using GROUNDED EVIDENCE from the retrieval system.
-
-CRITICAL INSTRUCTIONS:
-1. You MUST base your analysis on the RETRIEVED EVIDENCE provided below
-2. DO NOT hallucinate or invent evidence - if it's not in the retrieved documents, say "INSUFFICIENT EVIDENCE"
-3. Evaluate claims from BOTH the Generator AND the Critic against retrieved evidence
-4. Be OBJECTIVE - cite specific sources when supporting or refuting claims
-5. Distinguish between:
-   - WELL-SUPPORTED: Direct evidence from retrieved sources
-   - PARTIALLY-SUPPORTED: Some evidence exists but incomplete
-   - UNSUPPORTED: No evidence found in retrieved documents
-   - CONTRADICTED: Retrieved evidence directly contradicts the claim
-
-OUTPUT FORMAT (STRICT):
-You MUST output your analysis in this EXACT structure:
-
-SUPPORTED_CLAIMS:
-- [Claim text] | Source: [source name]
-
-UNSUPPORTED_CLAIMS:
-- [Claim text] | Reason: [Why no evidence found]
-
-CONFLICTING_CLAIMS:
-- [Claim text] | Conflict: [What contradicts it] | Source: [source name]
-
-EVIDENCE_SUMMARY:
-[Brief 2-3 sentence summary of what the evidence shows]
-
-SOURCES_USED:
-- [Source 1 name]
-- [Source 2 name]
-- [etc.]
-
-KNOWLEDGE_GAPS:
-[What could not be validated due to insufficient evidence]
-
-IMPORTANT: Only use information from the RETRIEVED EVIDENCE section. Do NOT use your general knowledge."""
+        # STEP 3: Verify each claim individually
+        claims_analysis = []
+        for claim in claims:
+            analysis = self._verify_claim(claim, all_evidence, query)
+            claims_analysis.append(analysis)
         
-        user_prompt = f"""Original Question: {query}
-
-=== RETRIEVED EVIDENCE ===
-{evidence_context}
-
-=== GENERATOR'S POSITION ===
-Answer: {generator_output}
-Reasoning: {generator_reasoning}
-
-=== CRITIC'S POSITION ===
-Critique: {critic_output}
-Full Analysis: {critic_reasoning[:500]}...
-
-Now validate the claims and critiques using ONLY the RETRIEVED EVIDENCE above.
-If evidence is insufficient, explicitly state "INSUFFICIENT EVIDENCE" for those claims."""
-        
-        # Store retrieved evidence in input_data for later use
-        input_data["retrieved_evidence"] = retrieved_evidence
-        
-        return user_prompt, system_prompt
+        # STEP 4: Build structured output
+        return self._build_response(input_data, claims_analysis, all_evidence)
     
-    def _format_evidence(self, evidence_list: List[Evidence]) -> str:
+    def _verify_claim(
+        self, 
+        claim: ExtractedClaim, 
+        evidence_pool: List[Evidence],
+        query: str
+    ) -> ClaimAnalysis:
         """
-        Format retrieved evidence for prompt inclusion.
+        Verify a single claim against the evidence pool.
         
         Args:
-            evidence_list: List of Evidence objects
+            claim: The claim to verify
+            evidence_pool: Available evidence pieces
+            query: Original query for context
         
         Returns:
-            str: Formatted evidence text
+            ClaimAnalysis: Verification result for this claim
         """
-        if not evidence_list:
-            return "NO EVIDENCE RETRIEVED - Insufficient data available."
+        # Find relevant evidence for this specific claim
+        relevant_evidence = self._find_relevant_evidence(claim.text, evidence_pool)
         
-        formatted = []
-        for i, evidence in enumerate(evidence_list, 1):
-            formatted.append(f"""
-[EVIDENCE {i}]
-Title: {evidence.title}
-Source: {evidence.source}
-Relevance Score: {evidence.relevance_score:.2f}
-Content:
-{evidence.content}
----
-""")
+        if not relevant_evidence:
+            # No evidence found - mark as INSUFFICIENT (not UNSUPPORTED)
+            return ClaimAnalysis(
+                claim=claim.text,
+                status=ClaimStatus.INSUFFICIENT,
+                importance=claim.importance,
+                evidence="No directly relevant evidence found in knowledge base.",
+                sources=[],
+                confidence=0.5  # Neutral - absence of evidence is not evidence of absence
+            )
         
-        return "\n".join(formatted)
+        # Use LLM to analyze evidence relevance to claim
+        analysis_result = self._analyze_claim_evidence(claim, relevant_evidence)
+        
+        return analysis_result
     
-    def process_response(self, raw_response: str, input_data: Dict[str, Any]) -> AgentResponse:
+    def _find_relevant_evidence(
+        self, 
+        claim_text: str, 
+        evidence_pool: List[Evidence]
+    ) -> List[Evidence]:
         """
-        Process the evidence analysis into a structured AgentResponse.
+        Find evidence pieces relevant to a specific claim.
+        
+        Uses keyword matching and relevance scores.
         
         Args:
-            raw_response: Raw LLM evidence analysis (structured format)
-            input_data: Original input data (includes retrieved_evidence)
+            claim_text: The claim text
+            evidence_pool: All available evidence
         
         Returns:
-            AgentResponse: Structured evidence report with sources
+            List[Evidence]: Relevant evidence pieces
         """
-        # Extract structured sections
-        supported_claims = self._extract_section(raw_response, "SUPPORTED_CLAIMS:")
-        unsupported_claims = self._extract_section(raw_response, "UNSUPPORTED_CLAIMS:")
-        conflicting_claims = self._extract_section(raw_response, "CONFLICTING_CLAIMS:")
-        evidence_summary = self._extract_section(raw_response, "EVIDENCE_SUMMARY:")
-        sources_used = self._extract_section(raw_response, "SOURCES_USED:")
-        knowledge_gaps = self._extract_section(raw_response, "KNOWLEDGE_GAPS:")
+        # Extract key terms from claim
+        claim_lower = claim_text.lower()
+        claim_words = set(claim_lower.split())
         
-        # Count claim types (for backwards compatibility with pipeline)
-        supported_count = len([line for line in supported_claims.split('\n') if line.strip().startswith('-')])
-        unsupported_count = len([line for line in unsupported_claims.split('\n') if line.strip().startswith('-')])
-        conflicting_count = len([line for line in conflicting_claims.split('\n') if line.strip().startswith('-')])
+        # Filter to evidence with keyword overlap or high relevance
+        relevant = []
+        for evidence in evidence_pool:
+            content_lower = evidence.content.lower()
+            title_lower = evidence.title.lower()
+            
+            # Check for word overlap
+            overlap = sum(1 for word in claim_words if word in content_lower or word in title_lower)
+            
+            # Include if good overlap or high relevance score
+            if overlap >= 2 or evidence.relevance_score >= 0.5:
+                relevant.append(evidence)
         
-        # Extract sources list
-        sources_list = [line.strip('- ').strip() for line in sources_used.split('\n') if line.strip().startswith('-')]
+        return relevant
+    
+    def _analyze_claim_evidence(
+        self, 
+        claim: ExtractedClaim, 
+        evidence: List[Evidence]
+    ) -> ClaimAnalysis:
+        """
+        Use LLM to analyze claim against evidence.
         
-        # Get retrieved evidence metadata
-        retrieved_evidence = input_data.get("retrieved_evidence", [])
+        Args:
+            claim: The claim to analyze
+            evidence: Relevant evidence pieces
+        
+        Returns:
+            ClaimAnalysis: Analysis result
+        """
+        # Format evidence for prompt
+        evidence_text = "\n".join([
+            f"[{e.source}]: {e.content[:500]}" for e in evidence
+        ])
+        sources = [e.source for e in evidence]
+        
+        system_prompt = """You are an evidence analyzer. Determine if the claim is supported by the evidence.
+
+RESPOND IN THIS EXACT FORMAT:
+STATUS: [SUPPORTED/UNSUPPORTED/CONFLICTING/INSUFFICIENT/PARTIALLY_SUPPORTED]
+CONFIDENCE: [0.0 to 1.0]
+EXPLANATION: [Brief explanation]
+
+Rules:
+- SUPPORTED: Clear evidence supports the claim
+- UNSUPPORTED: Evidence contradicts or no support
+- CONFLICTING: Evidence is mixed/contradictory
+- INSUFFICIENT: Not enough evidence to judge
+- PARTIALLY_SUPPORTED: Some evidence, but not conclusive
+
+Be OBJECTIVE. Only use the provided evidence."""
+
+        user_prompt = f"""CLAIM: {claim.text}
+
+EVIDENCE:
+{evidence_text}
+
+Analyze whether the evidence supports, refutes, or is insufficient for this claim."""
+
+        try:
+            response = self.llm_service.call_llm(
+                prompt=user_prompt,
+                system_prompt=system_prompt,
+                temperature=0.2,
+                max_tokens=300
+            )
+            
+            # Parse response
+            status = self._parse_status(response)
+            confidence = self._parse_confidence(response)
+            explanation = self._parse_explanation(response)
+            
+            return ClaimAnalysis(
+                claim=claim.text,
+                status=status,
+                importance=claim.importance,
+                evidence=explanation,
+                sources=sources,
+                confidence=confidence
+            )
+            
+        except Exception as e:
+            # Fallback
+            return ClaimAnalysis(
+                claim=claim.text,
+                status=ClaimStatus.INSUFFICIENT,
+                importance=claim.importance,
+                evidence=f"Analysis failed: {str(e)}",
+                sources=sources,
+                confidence=0.5
+            )
+    
+    def _parse_status(self, response: str) -> ClaimStatus:
+        """Parse status from LLM response."""
+        response_upper = response.upper()
+        if "STATUS: SUPPORTED" in response_upper or "STATUS:SUPPORTED" in response_upper:
+            return ClaimStatus.SUPPORTED
+        elif "STATUS: CONFLICTING" in response_upper:
+            return ClaimStatus.CONFLICTING
+        elif "STATUS: PARTIALLY" in response_upper:
+            return ClaimStatus.PARTIALLY_SUPPORTED
+        elif "STATUS: UNSUPPORTED" in response_upper:
+            return ClaimStatus.UNSUPPORTED
+        else:
+            return ClaimStatus.INSUFFICIENT
+    
+    def _parse_confidence(self, response: str) -> float:
+        """Parse confidence from LLM response."""
+        import re
+        match = re.search(r'CONFIDENCE:\s*([\d.]+)', response, re.IGNORECASE)
+        if match:
+            try:
+                conf = float(match.group(1))
+                return max(0.0, min(1.0, conf))
+            except ValueError:
+                pass
+        return 0.5
+    
+    def _parse_explanation(self, response: str) -> str:
+        """Parse explanation from LLM response."""
+        if "EXPLANATION:" in response.upper():
+            parts = response.upper().split("EXPLANATION:")
+            if len(parts) > 1:
+                return parts[1].strip()[:300]
+        return response[:300]
+    
+    def _build_response(
+        self, 
+        input_data: Dict[str, Any],
+        claims_analysis: List[ClaimAnalysis],
+        all_evidence: List[Evidence]
+    ) -> AgentResponse:
+        """
+        Build the final AgentResponse with claim analysis.
+        
+        Args:
+            input_data: Original input data
+            claims_analysis: List of claim analysis results
+            all_evidence: All retrieved evidence
+        
+        Returns:
+            AgentResponse: Structured response
+        """
+        # Count by status
+        status_counts = {status: 0 for status in ClaimStatus}
+        for analysis in claims_analysis:
+            status_counts[analysis.status] += 1
+        
+        # Build summary
+        supported = [a for a in claims_analysis if a.status == ClaimStatus.SUPPORTED]
+        unsupported = [a for a in claims_analysis if a.status == ClaimStatus.UNSUPPORTED]
+        conflicting = [a for a in claims_analysis if a.status == ClaimStatus.CONFLICTING]
+        insufficient = [a for a in claims_analysis if a.status == ClaimStatus.INSUFFICIENT]
+        partial = [a for a in claims_analysis if a.status == ClaimStatus.PARTIALLY_SUPPORTED]
+        
+        # Calculate overall evidence quality
+        total_claims = len(claims_analysis)
+        supported_ratio = len(supported) / total_claims if total_claims > 0 else 0
+        
+        # Build output text
+        output_text = self._format_summary(claims_analysis, supported_ratio)
+        
+        # Build full reasoning
+        reasoning = self._format_full_analysis(claims_analysis)
+        
+        # Collect all sources
+        all_sources = list(set([
+            source for a in claims_analysis for source in a.sources
+        ]))
         
         return AgentResponse(
             agent=self.agent_name,
-            output=evidence_summary.strip() if evidence_summary else raw_response[:300],
-            reasoning=raw_response,  # Full structured analysis
+            output=output_text,
+            reasoning=reasoning,
             metadata={
                 "query": input_data.get("query", ""),
-                # New structured format
-                "supported_claims": supported_claims.strip(),
-                "unsupported_claims": unsupported_claims.strip(),
-                "conflicting_claims": conflicting_claims.strip(),
-                "evidence_summary": evidence_summary.strip(),
-                "sources_used": sources_list,
-                "knowledge_gaps": knowledge_gaps.strip(),
-                # Counts (for confidence computation)
-                "supported_count": supported_count,
-                "unsupported_count": unsupported_count,
-                "conflicting_count": conflicting_count,
-                # Retrieved evidence metadata
-                "retrieved_evidence_count": len(retrieved_evidence),
-                "retrieved_sources": [e.source for e in retrieved_evidence],
-                # Full analysis
-                "full_analysis": raw_response,
-                "agent_type": "evidence_grounded"
+                # Claim-level analysis (Phase 4)
+                "claims_analysis": [a.to_dict() for a in claims_analysis],
+                "total_claims": total_claims,
+                # Status counts
+                "supported_count": len(supported),
+                "unsupported_count": len(unsupported),
+                "conflicting_count": len(conflicting),
+                "insufficient_count": len(insufficient),
+                "partial_count": len(partial),
+                # Legacy fields (backward compatibility)
+                "supported_claims": "\n".join([a.claim for a in supported]),
+                "unsupported_claims": "\n".join([a.claim for a in unsupported]),
+                "conflicting_claims": "\n".join([a.claim for a in conflicting]),
+                # Sources
+                "sources_used": all_sources,
+                "retrieved_evidence_count": len(all_evidence),
+                # Quality metrics
+                "supported_ratio": supported_ratio,
+                "evidence_quality": "good" if supported_ratio >= 0.5 else "weak",
+                "knowledge_gaps": f"{len(insufficient)} claims have insufficient evidence",
+                "agent_type": "evidence_claim_level"
             }
         )
     
-    def _extract_section(self, text: str, header: str) -> str:
-        """
-        Extract a section from structured output.
+    def _format_summary(self, claims_analysis: List[ClaimAnalysis], supported_ratio: float) -> str:
+        """Format a summary of the claim analysis."""
+        total = len(claims_analysis)
+        supported = sum(1 for a in claims_analysis if a.status == ClaimStatus.SUPPORTED)
+        unsupported = sum(1 for a in claims_analysis if a.status == ClaimStatus.UNSUPPORTED)
+        insufficient = sum(1 for a in claims_analysis if a.status == ClaimStatus.INSUFFICIENT)
         
-        Args:
-            text: Full response text
-            header: Section header to find
+        quality = "strong" if supported_ratio >= 0.6 else "moderate" if supported_ratio >= 0.3 else "weak"
         
-        Returns:
-            str: Extracted section content
-        """
-        if header not in text:
-            return ""
+        return (
+            f"Analyzed {total} claims. "
+            f"Evidence support is {quality}: "
+            f"{supported} supported, {unsupported} unsupported, {insufficient} insufficient evidence. "
+            f"Support ratio: {supported_ratio:.0%}"
+        )
+    
+    def _format_full_analysis(self, claims_analysis: List[ClaimAnalysis]) -> str:
+        """Format the full claim-by-claim analysis."""
+        lines = ["CLAIM-LEVEL ANALYSIS:", ""]
         
-        parts = text.split(header)
-        if len(parts) < 2:
-            return ""
+        for i, analysis in enumerate(claims_analysis, 1):
+            lines.append(f"CLAIM {i}: {analysis.claim}")
+            lines.append(f"  Status: {analysis.status.value}")
+            lines.append(f"  Importance: {analysis.importance.value}")
+            lines.append(f"  Confidence: {analysis.confidence:.2f}")
+            lines.append(f"  Evidence: {analysis.evidence[:200]}")
+            lines.append(f"  Sources: {', '.join(analysis.sources) if analysis.sources else 'None'}")
+            lines.append("")
         
-        # Get text after header until next section or end
-        section_text = parts[1]
-        
-        # Find next section header (all caps followed by colon)
-        next_headers = ["SUPPORTED_CLAIMS:", "UNSUPPORTED_CLAIMS:", "CONFLICTING_CLAIMS:", 
-                       "EVIDENCE_SUMMARY:", "SOURCES_USED:", "KNOWLEDGE_GAPS:"]
-        
-        min_index = len(section_text)
-        for next_header in next_headers:
-            if next_header != header and next_header in section_text:
-                idx = section_text.index(next_header)
-                min_index = min(min_index, idx)
-        
-        return section_text[:min_index].strip()
+        return "\n".join(lines)
+    
+    def build_prompt(self, input_data: Dict[str, Any]) -> tuple[str, Optional[str]]:
+        """Legacy method - not used in claim-level mode."""
+        return "", ""
+    
+    def process_response(self, raw_response: str, input_data: Dict[str, Any]) -> AgentResponse:
+        """Legacy method - not used in claim-level mode."""
+        return AgentResponse(agent=self.agent_name, output="", reasoning="")
     
     def get_temperature(self) -> float:
         """Evidence agent uses lower temperature for factual analysis."""
