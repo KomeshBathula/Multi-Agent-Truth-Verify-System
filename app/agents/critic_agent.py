@@ -42,6 +42,7 @@ class CriticAgent(BaseAgent):
         
         Args:
             input_data: Dictionary containing 'query' and 'generator_output'
+                       May also contain 'enforcement_mode' and 'enforcement_message'
         
         Returns:
             tuple: (user_prompt, system_prompt)
@@ -50,6 +51,11 @@ class CriticAgent(BaseAgent):
         generator_output = input_data.get("generator_output", "")
         generator_reasoning = input_data.get("generator_reasoning", "")
         
+        # Check for enforcement mode (re-run with stricter requirements)
+        enforcement_mode = input_data.get("enforcement_mode", False)
+        enforcement_message = input_data.get("enforcement_message", "")
+        
+        # Base system prompt
         system_prompt = """You are the CRITIC agent in a multi-agent truth verification system.
 
 Your role is to BE ADVERSARIAL and CHALLENGE the Generator's answer.
@@ -93,6 +99,23 @@ MISSING CONSIDERATIONS:
 
 Be ruthless but intellectually honest. Your goal is to improve the final answer by finding everything that could be wrong."""
         
+        # Add enforcement section if enabled
+        if enforcement_mode and enforcement_message:
+            system_prompt += f"""
+
+🚨🚨🚨 ENFORCEMENT MODE ACTIVATED 🚨🚨🚨
+{enforcement_message}
+
+YOU MUST FIND MORE FLAWS. DIG DEEPER. NO ANSWER IS PERFECT.
+- Question the methodology
+- Challenge the scope
+- Find what data is missing
+- Identify potential biases
+- Consider edge cases and exceptions
+- Look for overstatements or under-qualifications
+
+MINIMUM 2 SUBSTANTIVE FLAWS REQUIRED. DO NOT BE LENIENT."""
+        
         user_prompt = f"""Original Question: {query}
 
 Generator's Answer:
@@ -130,15 +153,19 @@ Now CRITIQUE this answer. Find flaws, challenge assumptions, and provide counter
         minor_count = raw_response.count("MINOR")
         total_flaws = critical_count + major_count + minor_count
         
-        # Determine overall severity
+        # Determine overall severity (mapped to low/medium/high for confidence service)
         if critical_count > 0:
             overall_severity = "CRITICAL"
+            severity_for_confidence = "high"
         elif major_count > 0:
             overall_severity = "MAJOR"
+            severity_for_confidence = "medium"
         elif minor_count > 0:
             overall_severity = "MINOR"
+            severity_for_confidence = "low"
         else:
             overall_severity = "NONE"
+            severity_for_confidence = "low"
         
         return AgentResponse(
             agent=self.agent_name,
@@ -151,6 +178,7 @@ Now CRITIQUE this answer. Find flaws, challenge assumptions, and provide counter
                 "major_flaws": major_count,
                 "minor_flaws": minor_count,
                 "overall_severity": overall_severity,
+                "severity": severity_for_confidence,  # For confidence service
                 "full_critique": raw_response,
                 "agent_type": "critic"
             }
