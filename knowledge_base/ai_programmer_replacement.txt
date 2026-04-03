@@ -1,0 +1,31 @@
+Title: AI Impact on Software Engineering Jobs
+Source: Labor Economics and Technology Research 2025
+
+Analysis of AI's impact on programming jobs:
+
+1. Historical Context: Automation has historically transformed jobs rather than eliminated them:
+   - Spreadsheets didn't eliminate accountants (employment grew 15% from 1980-2020)
+   - IDEs and code completion didn't reduce programmer demand (developer jobs grew 25% from 2010-2020)
+
+2. Current AI Productivity Gains: GitHub Copilot study (2024) showed:
+   - 55% faster task completion for repetitive code
+   - 30% productivity increase for experienced developers
+   - Minimal impact on complex system design tasks
+
+3. Job Market Data (2025):
+   - Software engineering job postings increased 12% year-over-year despite AI tools
+   - Demand shifted toward senior roles (+18%) vs junior roles (+4%)
+   - New role emergence: AI integration engineers, prompt engineers
+
+4. Tasks Most Vulnerable:
+   - Boilerplate code generation: 80% automatable
+   - Simple bug fixes: 60% automatable
+   - System architecture design: 15% automatable
+   - Cross-team collaboration: 5% automatable
+
+5. Expert Consensus: MIT Technology Review survey of 200 CTOs (2025):
+   - 92% believe AI will augment, not replace, developers
+   - 67% plan to hire MORE developers to leverage AI tools
+   - 8% expect workforce reduction due to AI
+
+Conclusion: AI will NOT replace programmers entirely but will transform the profession, reducing demand for pure code generation while increasing need for system design and AI integration skills.

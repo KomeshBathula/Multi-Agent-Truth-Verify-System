@@ -1,0 +1,20 @@
+Title: Data Structures and Algorithms in Software Engineering
+Source: Developer Survey Analysis 2025
+
+Industry data on DSA relevance for developers:
+
+1. Interview Requirements: 85% of FAANG and top-tier tech companies still require DSA knowledge in technical interviews (2025 survey of 500+ companies).
+
+2. Job Performance Correlation: Google's internal research (2024) found that DSA interview scores had a 0.38 correlation with on-the-job performance - moderate but significant.
+
+3. Daily Usage: Stack Overflow Developer Survey (2025) found that 42% of developers use DSA concepts weekly in production code, particularly:
+   - Hash tables/maps for caching
+   - Tree structures for hierarchical data
+   - Graph algorithms for network analysis
+   - Dynamic programming for optimization problems
+
+4. Specialization Matters: Backend and systems engineers use DSA concepts 2.5x more frequently than frontend developers.
+
+5. Alternative Views: Some companies (37% of startups surveyed) prioritize practical project experience over DSA interview performance.
+
+Conclusion: DSA is NOT useless - it remains relevant for hiring and certain engineering domains, though its practical application varies by role.

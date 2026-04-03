@@ -1,0 +1,16 @@
+Title: ChatGPT Accuracy and Limitations Study
+Source: AI Research Institute 2025
+
+ChatGPT, like all large language models, has documented accuracy limitations:
+
+1. Hallucination Rate: Studies show ChatGPT hallucinates facts in 15-20% of responses when asked about specific factual information.
+
+2. Mathematical Errors: Research from Stanford (2024) found that ChatGPT-3.5 makes calculation errors in approximately 30% of multi-step math problems.
+
+3. Outdated Information: ChatGPT's training data has a knowledge cutoff, meaning it lacks information about recent events.
+
+4. Citation Fabrication: A 2025 study found that when asked to provide sources, ChatGPT fabricated non-existent academic papers in 25% of cases.
+
+5. Confidence Miscalibration: The model often presents incorrect information with high confidence, making errors difficult to detect.
+
+Conclusion: ChatGPT is a useful tool but should NOT be treated as always correct. Verification of facts is essential.
