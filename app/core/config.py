@@ -6,7 +6,7 @@ including server settings, agent parameters, and environment variables.
 """
 
 from pydantic_settings import BaseSettings
-from typing import Optional
+from typing import Optional, Literal
 
 
 class Settings(BaseSettings):
@@ -20,6 +20,11 @@ class Settings(BaseSettings):
         host: Server host address
         port: Server port number
         log_level: Logging level
+        llm_provider: LLM provider (groq, openai, anthropic)
+        groq_api_key: Groq API key
+        openai_api_key: OpenAI API key
+        anthropic_api_key: Anthropic API key
+        llm_model: Model name to use
     """
     
     # Application metadata
@@ -37,10 +42,20 @@ class Settings(BaseSettings):
     # Agent configuration
     agent_timeout: int = 30  # seconds
     
+    # LLM Provider configuration
+    llm_provider: str = "groq"  # Options: groq, openai, anthropic
+    llm_model: Optional[str] = None  # Model name (uses provider default if not set)
+    
+    # API Keys (optional - only the one for chosen provider is required)
+    groq_api_key: Optional[str] = None
+    openai_api_key: Optional[str] = None
+    anthropic_api_key: Optional[str] = None
+    
     class Config:
         """Pydantic config class."""
         env_file = ".env"
         case_sensitive = False
+        extra = "ignore"  # Ignore extra fields in .env file
 
 
 # Global settings instance

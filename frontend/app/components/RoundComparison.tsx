@@ -1,7 +1,7 @@
 'use client';
 
 import { 
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer 
 } from 'recharts';
 import { ImprovementSummary } from '@/app/types';
 import { TrendingUp, Sparkles, Activity, ShieldCheck } from 'lucide-react';

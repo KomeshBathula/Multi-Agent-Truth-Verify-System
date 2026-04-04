@@ -13,7 +13,7 @@ export interface AgentResponse {
   agent: string;
   output: string;
   reasoning?: string;
-  metadata: Record<string, any>;
+  metadata: Record<string, unknown>;
 }
 
 export interface RoundOutput {

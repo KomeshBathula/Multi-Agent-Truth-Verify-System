@@ -10,7 +10,7 @@ interface AgentCardProps {
   title: string;
   content: string;
   reasoning?: string;
-  metadata?: any;
+  metadata?: Record<string, unknown>;
   children?: ReactNode;
 }
 

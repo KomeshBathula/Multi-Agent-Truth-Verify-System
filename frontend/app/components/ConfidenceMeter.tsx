@@ -1,7 +1,7 @@
 'use client';
 
 import { 
-  Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer 
+  Radar, RadarChart, PolarGrid, PolarAngleAxis, ResponsiveContainer 
 } from 'recharts';
 import { ConfidenceLevel, ConfidenceBreakdown } from '@/app/types';
 import { Target, TrendingDown, TrendingUp, AlertCircle, Database } from 'lucide-react';
@@ -141,7 +141,7 @@ export default function ConfidenceMeter({ score, level, reason, breakdown }: Con
                   <span className="text-xs font-bold uppercase tracking-wider">Safety Cap Active</span>
                 </div>
                 <p className="text-xs font-medium text-red-800 italic">
-                  "{breakdown.confidence_cap_applied}"
+                  &ldquo;{breakdown.confidence_cap_applied}&rdquo;
                 </p>
               </div>
             )}

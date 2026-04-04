@@ -1,36 +1,169 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Truth Verifier Frontend
+
+A production-ready Next.js frontend for the Multi-Agent Truth Verifier system. This UI visualizes multi-round adversarial reasoning, claim verification, and confidence scoring.
+
+## Features
+
+- **Multi-Round Pipeline Visualization**: See Generator, Critic, and Evidence agents debate across rounds
+- **Claim Analysis**: Detailed view of each claim with status (Supported/Unsupported/Conflicting/Insufficient)
+- **Confidence Meter**: Visual breakdown of confidence scoring factors
+- **Evidence Viewer**: Comprehensive evidence summary with source attribution
+- **Analytics Dashboard**: System performance metrics and insights
+- **Three Processing Modes**:
+  - **Fast Mode**: Single round, quick results (~10s)
+  - **Debate Mode**: Full multi-round adversarial reasoning (~30s)
+  - **Strict Mode**: Maximum scrutiny, lowest confidence caps (~45s)
+
+## Tech Stack
+
+- **Framework**: Next.js 16 (App Router)
+- **Styling**: Tailwind CSS 4
+- **Charts**: Recharts
+- **Icons**: Lucide React
+- **State**: React hooks (no external state management)
 
 ## Getting Started
 
-First, run the development server:
+### Prerequisites
+
+- Node.js 18+
+- Backend server running (see main project README)
+
+### Installation
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# Install dependencies
+npm install
+
+# Copy environment file
+cp .env.example .env.local
+
+# Edit .env.local with your backend URL
+# NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Development
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+# Start development server
+npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-## Learn More
+### Production Build
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+# Build for production
+npm run build
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+# Start production server
+npm start
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Project Structure
 
-## Deploy on Vercel
+```
+frontend/
+├── app/
+│   ├── components/
+│   │   ├── QueryInput.tsx      # Search input with mode selector
+│   │   ├── AgentCard.tsx       # Agent output display card
+│   │   ├── ClaimAnalysis.tsx   # Individual claim status card
+│   │   ├── ConfidenceMeter.tsx # Confidence gauge with breakdown
+│   │   ├── RoundComparison.tsx # Round 1 vs Round 2 comparison
+│   │   ├── EvidenceViewer.tsx  # Evidence summary dashboard
+│   │   ├── LoadingState.tsx    # Pipeline execution animation
+│   │   └── AnalyticsDashboard.tsx # System analytics modal
+│   ├── lib/
+│   │   └── api.ts              # API client with caching
+│   ├── types/
+│   │   └── index.ts            # TypeScript interfaces
+│   ├── page.tsx                # Main application page
+│   ├── layout.tsx              # Root layout with metadata
+│   └── globals.css             # Global styles
+├── .env.example                # Environment template
+├── next.config.ts              # Next.js configuration
+├── vercel.json                 # Vercel deployment config
+└── package.json
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Environment Variables
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `NEXT_PUBLIC_API_URL` | Backend API URL | `http://localhost:8000` |
+
+## Deployment
+
+### Vercel (Recommended)
+
+1. Push your code to GitHub
+2. Import project in [Vercel](https://vercel.com)
+3. Set environment variable `NEXT_PUBLIC_API_URL` to your backend URL
+4. Deploy
+
+### Manual
+
+```bash
+npm run build
+npm start
+```
+
+## API Integration
+
+The frontend connects to these backend endpoints:
+
+- `POST /api/v1/verify` - Main verification endpoint
+- `GET /api/v1/health` - Health check
+
+### Request Format
+
+```typescript
+{
+  query: string;      // The claim/question to verify
+  mode?: 'fast' | 'debate' | 'strict';
+}
+```
+
+### Response Format
+
+```typescript
+{
+  query: string;
+  final_answer: string;
+  confidence_score: number;
+  confidence_level: string;
+  confidence_reason: string;
+  round_1_output?: RoundOutput;
+  round_2_output?: RoundOutput;
+  claims_analysis: ClaimAnalysis[];
+  improvement_summary?: ImprovementSummary;
+  evidence_summary?: EvidenceSummary;
+  sources_used: string[];
+  memory_hits: number;
+  confidence_breakdown?: ConfidenceBreakdown;
+}
+```
+
+## UI Principles
+
+This is NOT a basic chat UI. The frontend is designed to:
+
+1. **Show disagreement** - Display critic challenges to generator outputs
+2. **Visualize reasoning** - Multi-round pipeline with clear flow
+3. **Evidence transparency** - Every claim shows supporting/contradicting evidence
+4. **Confidence breakdown** - Mathematical explanation of confidence scoring
+5. **Improvement tracking** - Visual comparison of Round 1 vs Round 2
+
+## Contributing
+
+1. Fork the repository
+2. Create your feature branch (`git checkout -b feature/amazing`)
+3. Commit your changes (`git commit -m 'Add amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing`)
+5. Open a Pull Request
+
+## License
+
+MIT
